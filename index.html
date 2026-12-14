@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReFind - Objetos perdidos</title>
+    <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+    <header>
+        <h1>ReFind</h1>
+        <p>Sistema universitario de objetos perdidos y encontrados</p>
+
+        <nav aria-label="Menú principal">
+            <a href="#buscar" id="navBuscar">Buscar objetos</a>
+            <a href="#registrar" id="navRegistrar">Registrar objeto</a>
+        </nav>
+
+        <div class="sesion" id="barraSesion" hidden>
+            <span>Sesión de <strong id="nombreSesion"></strong></span>
+            <button type="button" id="cerrarSesion" class="cancelar">
+                Cerrar sesión
+            </button>
+        </div>
+    </header>
+
+    <main>
+
+        <section id="buscar">
+
+            <h2>Objetos registrados</h2>
+
+            <p>Consulta y administra los objetos reportados.</p>
+
+            <div class="busqueda">
+                <input type="search" id="buscador"
+                       placeholder="Buscar objeto...">
+
+                <button type="button" id="actualizar">
+                    Actualizar registros
+                </button>
+            </div>
+
+            <p id="avisoObjetos" role="status" hidden></p>
+
+            <div class="tabla-contenedor">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Objeto</th>
+                            <th>Descripción</th>
+                            <th>Ubicación</th>
+                            <th>Fecha</th>
+                            <th>Tipo</th>
+                            <th>Reportado por</th>
+                            <th>Contacto</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="tablaObjetos"></tbody>
+                </table>
+            </div>
+
+        </section>
+
+        <section id="registrar" hidden>
+
+            <h2>Registrar objeto</h2>
+
+            <form id="formulario">
+
+                <label for="nombre">Nombre del objeto</label>
+                <input type="text" id="nombre" required>
+
+                <label for="descripcion">Descripción</label>
+                <input type="text" id="descripcion" required>
+
+                <label for="categoria">Categoría</label>
+                <select id="categoria" required disabled></select>
+
+                <button type="button" id="reintentar" hidden>
+                    Reintentar carga de categorías
+                </button>
+
+                <label for="ubicacion">Ubicación</label>
+                <input type="text" id="ubicacion" required>
+
+                <label for="fecha">Fecha</label>
+                <input type="date" id="fecha" required>
+
+                <label for="tipo">Tipo de reporte</label>
+                <select id="tipo">
+                    <option>Perdido</option>
+                    <option>Encontrado</option>
+                </select>
+
+                <label for="usuario">Usuario que reporta</label>
+                <input type="text" id="usuario"
+                       placeholder="Se toma de tu cuenta" required>
+
+                <label for="contacto">
+                    Medio de contacto (número o correo)
+                </label>
+
+                <input type="text" id="contacto"
+                       placeholder="Escribe tu número o correo electrónico"
+                       required>
+
+                <small>
+                    Tu nombre y medio de contacto serán visibles para quienes
+                    consulten el reporte.
+                </small>
+
+                <button type="submit" id="guardar" disabled>
+                    Registrar objeto
+                </button>
+
+            </form>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>ReFind 2026 | Proyecto universitario</p>
+    </footer>
+
+    <dialog id="mensaje"
+            aria-labelledby="tituloMensaje"
+            aria-describedby="textoMensaje">
+
+        <h2 id="tituloMensaje"></h2>
+
+        <p id="textoMensaje"></p>
+
+        <form method="dialog" class="acciones-mensaje">
+
+            <button value="cancelar" class="cancelar"
+                    id="cancelarMensaje" hidden>
+                Cancelar
+            </button>
+
+            <button value="aceptar" id="aceptarMensaje">
+                Aceptar
+            </button>
+
+        </form>
+
+    </dialog>
+
+    <script>
+
+        const $ = id => document.getElementById(id);
+
+        let objetos = [];
+        let categoriasListas = false;
+        let ocupado = false;
+        let cargaObjetos = 0;
+        let nombreSesion = "";
+
+        function mostrarPagina() {
+
+            const registro = location.hash === "#registrar";
+
+            $("buscar").hidden = registro;
+            $("registrar").hidden = !registro;
+
+            $("navBuscar").classList.toggle("activo", !registro);
+            $("navRegistrar").classList.toggle("activo", registro);
+
+            $("navBuscar").setAttribute(
+                "aria-current", registro ? "false" : "page"
+            );
+
+            $("navRegistrar").setAttribute(
+                "aria-current", registro ? "page" : "false"
+            );
+        }
+
+        window.addEventListener("hashchange", mostrarPagina);
+
+        mostrarPagina();
+
+        function mensaje(titulo, texto, confirmar = false) {
+
+            const dialogo = $("mensaje");
+
+            $("tituloMensaje").textContent = titulo;
+            $("textoMensaje").textContent = texto;
+
+            $("cancelarMensaje").hidden = !confirmar;
+
+            $("aceptarMensaje").textContent =
+                confirmar ? "Eliminar" : "Aceptar";
+
+            $("aceptarMensaje").className =
+                confirmar ? "eliminar" : "";
+
+            dialogo.returnValue = "cancelar";
+
+            return new Promise(resolve => {
+
+                dialogo.addEventListener("close", () => {
+                    resolve(dialogo.returnValue === "aceptar");
+                }, { once: true });
+
+                dialogo.showModal();
+
+                (confirmar
+                    ? $("cancelarMensaje")
+                    : $("aceptarMensaje")).focus();
+
+            });
+        }
+
+        async function obtenerDatos(ruta) {
+
+            const respuesta = await fetch(ruta, {
+                cache: "no-store"
+            });
+
+            if (respuesta.status === 401) {
+                location.href = "/login";
+                throw new Error("Sesión no iniciada");
+            }
+
+            if (!respuesta.ok) {
+                throw new Error("Error de conexión");
+            }
+
+            return await respuesta.json();
+        }
+
+        async function enviarDatos(ruta, datos, titulo) {
+
+            let respuesta;
+            let resultado;
+
+            try {
+
+                respuesta = await fetch(ruta, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(datos)
+                });
+
+                if (respuesta.status === 401) {
+                    location.href = "/login";
+                    return false;
+                }
+
+                resultado = await respuesta.json();
+
+            } catch (error) {
+
+                await mensaje(
+                    "Error de conexión",
+                    "No se pudo confirmar la operación. Actualiza los registros antes de volver a intentarlo."
+                );
+
+                return false;
+            }
+
+            await mensaje(
+                respuesta.ok
+                    ? titulo
+                    : "No se pudo completar la operación",
+
+                resultado.mensaje || (
+                    respuesta.ok
+                        ? "Operación realizada correctamente."
+                        : "Inténtalo nuevamente."
+                )
+            );
+
+            if (respuesta.ok) {
+                await cargarObjetos();
+            }
+
+            return respuesta.ok;
+        }
+
+        function actualizarBotones() {
+
+            $("guardar").disabled =
+                ocupado || !categoriasListas;
+
+            document.querySelectorAll(
+                "#tablaObjetos button"
+            ).forEach(boton => {
+                boton.disabled = ocupado;
+            });
+        }
+
+        async function cargarOpciones() {
+
+            categoriasListas = false;
+
+            $("categoria").disabled = true;
+
+            $("categoria").replaceChildren(
+                new Option("Cargando categorías...", "")
+            );
+
+            $("reintentar").hidden = true;
+
+            actualizarBotones();
+
+            try {
+
+                const categorias = await obtenerDatos("/categorias");
+
+                if (!Array.isArray(categorias) || !categorias.length) {
+                    throw new Error();
+                }
+
+                $("categoria").replaceChildren();
+
+                categorias.forEach(dato => {
+
+                    $("categoria").add(
+                        new Option(dato.nombre, dato._id)
+                    );
+
+                });
+
+                $("categoria").disabled = false;
+
+                categoriasListas = true;
+
+            } catch (error) {
+
+                $("categoria").replaceChildren(
+                    new Option(
+                        "No se pudieron cargar las categorías", ""
+                    )
+                );
+
+                $("reintentar").hidden = false;
+
+            } finally {
+
+                actualizarBotones();
+
+            }
+        }
+
+        function mostrarObjetos() {
+
+            const texto = $("buscador").value.trim().toLowerCase();
+
+            const filtrados = objetos.filter(objeto => {
+
+                return [
+                    objeto.nombre,
+                    objeto.descripcion,
+                    objeto.ubicacion,
+                    objeto.usuario_nombre
+                ].some(valor =>
+                    String(valor ?? "").toLowerCase().includes(texto)
+                );
+
+            });
+
+            const tabla = $("tablaObjetos");
+
+            tabla.replaceChildren();
+
+            if (!filtrados.length) {
+
+                const celda = tabla.insertRow().insertCell();
+
+                celda.colSpan = 9;
+                celda.textContent = "No se encontraron objetos.";
+
+                return;
+            }
+
+            filtrados.forEach(objeto => {
+
+                const fila = tabla.insertRow();
+
+                fila.insertCell().textContent = objeto.nombre;
+
+                fila.insertCell().textContent = objeto.descripcion;
+
+                fila.insertCell().textContent = objeto.ubicacion;
+
+                fila.insertCell().textContent = objeto.fecha;
+
+                fila.insertCell().textContent = objeto.tipo_reporte;
+
+                fila.insertCell().textContent =
+                    objeto.usuario_nombre || "Sin nombre";
+
+                fila.insertCell().textContent =
+                    objeto.contacto || "Sin contacto";
+
+                fila.insertCell().textContent = objeto.estado;
+
+                const acciones = fila.insertCell();
+
+                const modificar = document.createElement("button");
+
+                modificar.textContent = "Cambiar estado";
+                modificar.className = "modificar";
+
+                modificar.onclick = () => {
+                    cambiarEstado(objeto._id, objeto.estado);
+                };
+
+                const eliminar = document.createElement("button");
+
+                eliminar.textContent = "Eliminar";
+                eliminar.className = "eliminar";
+
+                eliminar.onclick = () => {
+                    eliminarObjeto(objeto._id);
+                };
+
+                acciones.appendChild(modificar);
+                acciones.appendChild(eliminar);
+
+            });
+
+            actualizarBotones();
+        }
+
+        async function cargarObjetos() {
+
+            const turno = ++cargaObjetos;
+
+            $("avisoObjetos").hidden = false;
+            $("avisoObjetos").textContent = "Cargando objetos...";
+
+            $("actualizar").disabled = true;
+
+            try {
+
+                const datos = await obtenerDatos("/objetos");
+
+                if (!Array.isArray(datos)) {
+                    throw new Error();
+                }
+
+                if (turno !== cargaObjetos) return;
+
+                objetos = datos;
+
+                mostrarObjetos();
+
+                $("avisoObjetos").hidden = true;
+
+            } catch (error) {
+
+                if (turno !== cargaObjetos) return;
+
+                $("avisoObjetos").textContent =
+                    "No se pudieron actualizar los objetos. Presiona Actualizar registros para reintentar.";
+
+            } finally {
+
+                if (turno === cargaObjetos) {
+                    $("actualizar").disabled = false;
+                }
+
+            }
+        }
+
+        $("formulario").addEventListener(
+            "submit", async function(evento) {
+
+                evento.preventDefault();
+
+                if (ocupado || !categoriasListas) return;
+
+                ocupado = true;
+
+                actualizarBotones();
+
+                const datos = {
+                    nombre: $("nombre").value,
+                    descripcion: $("descripcion").value,
+                    categoria_id: $("categoria").value,
+                    ubicacion: $("ubicacion").value,
+                    fecha: $("fecha").value,
+                    tipo_reporte: $("tipo").value,
+                    usuario_nombre: $("usuario").value.trim(),
+                    contacto: $("contacto").value.trim()
+                };
+
+                try {
+
+                    const registrado = await enviarDatos(
+                        "/registrar",
+                        datos,
+                        "¡Objeto registrado correctamente!"
+                    );
+
+                    if (registrado) {
+
+                        this.reset();
+
+                        $("usuario").value = nombreSesion;
+
+                        $("buscador").value = "";
+
+                        mostrarObjetos();
+
+                        location.hash = "buscar";
+
+                    }
+
+                } finally {
+
+                    ocupado = false;
+
+                    actualizarBotones();
+
+                }
+            }
+        );
+
+        async function cambiarEstado(id, estadoActual) {
+
+            if (ocupado) return;
+
+            ocupado = true;
+
+            actualizarBotones();
+
+            const nuevoEstado = estadoActual === "Pendiente"
+                ? "Entregado"
+                : "Pendiente";
+
+            try {
+
+                await enviarDatos(
+                    "/modificar",
+                    {
+                        id: id,
+                        estado: nuevoEstado
+                    },
+                    "¡Estado actualizado!"
+                );
+
+            } finally {
+
+                ocupado = false;
+
+                actualizarBotones();
+
+            }
+        }
+
+        async function eliminarObjeto(id) {
+
+            if (ocupado) return;
+
+            ocupado = true;
+
+            actualizarBotones();
+
+            try {
+
+                const confirmado = await mensaje(
+                    "¿Deseas eliminar este objeto?",
+                    "Esta acción no se puede deshacer.",
+                    true
+                );
+
+                if (confirmado) {
+
+                    await enviarDatos(
+                        "/eliminar",
+                        { id: id },
+                        "¡Objeto eliminado!"
+                    );
+
+                }
+
+            } finally {
+
+                ocupado = false;
+
+                actualizarBotones();
+
+            }
+        }
+
+        $("buscador").addEventListener("input", mostrarObjetos);
+
+        $("actualizar").addEventListener("click", cargarObjetos);
+
+        $("reintentar").addEventListener("click", cargarOpciones);
+
+        async function cargarSesion() {
+
+            try {
+
+                const respuesta = await fetch("/sesion", {
+                    cache: "no-store"
+                });
+
+                if (respuesta.status === 401) {
+                    location.href = "/login";
+                    return;
+                }
+
+                const sesion = await respuesta.json();
+
+                nombreSesion = sesion.nombre;
+
+                $("nombreSesion").textContent = sesion.nombre;
+                $("barraSesion").hidden = false;
+
+                $("usuario").value = sesion.nombre;
+                $("usuario").readOnly = true;
+
+            } catch (error) {
+
+                $("usuario").readOnly = false;
+
+            }
+        }
+
+        $("cerrarSesion").addEventListener("click", async () => {
+
+            try {
+
+                await fetch("/salir", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: "{}"
+                });
+
+            } finally {
+
+                location.href = "/login";
+
+            }
+        });
+
+        cargarSesion();
+
+        cargarOpciones();
+
+        cargarObjetos();
+
+    </script>
+
+</body>
+</html>

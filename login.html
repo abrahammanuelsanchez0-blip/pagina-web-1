@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReFind - Iniciar sesión</title>
+    <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+    <header>
+        <h1>ReFind</h1>
+        <p>Sistema universitario de objetos perdidos y encontrados</p>
+
+        <nav aria-label="Acceso">
+            <a href="#entrar" id="navEntrar">Iniciar sesión</a>
+            <a href="#crear" id="navCrear">Crear cuenta</a>
+        </nav>
+    </header>
+
+    <main>
+
+        <section id="entrar" class="acceso">
+
+            <h2>Iniciar sesión</h2>
+
+            <p>Entra con tu cuenta para consultar y registrar objetos.</p>
+
+            <form id="formEntrar">
+
+                <label for="entrarUsuario">Usuario</label>
+                <input type="text" id="entrarUsuario"
+                       autocomplete="username" required>
+
+                <label for="entrarContrasena">Contraseña</label>
+                <input type="password" id="entrarContrasena"
+                       autocomplete="current-password" required>
+
+                <p id="errorEntrar" class="error" role="alert" hidden></p>
+
+                <button type="submit" id="botonEntrar">Entrar</button>
+
+            </form>
+
+        </section>
+
+        <section id="crear" class="acceso" hidden>
+
+            <h2>Crear cuenta</h2>
+
+            <p>Regístrate para reportar objetos y consultar los reportes.</p>
+
+            <form id="formCrear">
+
+                <label for="crearNombre">Nombre completo</label>
+                <input type="text" id="crearNombre"
+                       autocomplete="name" required>
+
+                <label for="crearUsuario">Usuario</label>
+                <input type="text" id="crearUsuario"
+                       autocomplete="username" required>
+
+                <small class="ayuda">
+                    De 3 a 30 caracteres: letras, números, punto, guion o guion bajo.
+                </small>
+
+                <label for="crearContrasena">Contraseña</label>
+                <input type="password" id="crearContrasena"
+                       autocomplete="new-password" minlength="8" required>
+
+                <small class="ayuda">Mínimo 8 caracteres.</small>
+
+                <label for="crearConfirmar">Confirmar contraseña</label>
+                <input type="password" id="crearConfirmar"
+                       autocomplete="new-password" required>
+
+                <p id="errorCrear" class="error" role="alert" hidden></p>
+
+                <button type="submit" id="botonCrear">Crear cuenta</button>
+
+            </form>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>ReFind 2026 | Proyecto universitario</p>
+    </footer>
+
+    <script>
+
+        const $ = id => document.getElementById(id);
+
+        function mostrarPagina() {
+
+            const crear = location.hash === "#crear";
+
+            $("entrar").hidden = crear;
+            $("crear").hidden = !crear;
+
+            $("navEntrar").classList.toggle("activo", !crear);
+            $("navCrear").classList.toggle("activo", crear);
+
+            $("navEntrar").setAttribute(
+                "aria-current", crear ? "false" : "page"
+            );
+
+            $("navCrear").setAttribute(
+                "aria-current", crear ? "page" : "false"
+            );
+        }
+
+        window.addEventListener("hashchange", mostrarPagina);
+
+        mostrarPagina();
+
+        async function enviar(ruta, datos, boton, aviso) {
+
+            aviso.hidden = true;
+            boton.disabled = true;
+
+            try {
+
+                const respuesta = await fetch(ruta, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(datos)
+                });
+
+                const resultado = await respuesta.json();
+
+                if (respuesta.ok) {
+                    location.href = "/";
+                    return;
+                }
+
+                aviso.textContent =
+                    resultado.mensaje || "No se pudo completar la operación.";
+
+            } catch (error) {
+
+                aviso.textContent =
+                    "No se pudo conectar con el servidor. Inténtalo de nuevo.";
+
+            }
+
+            aviso.hidden = false;
+            boton.disabled = false;
+        }
+
+        $("formEntrar").addEventListener("submit", evento => {
+
+            evento.preventDefault();
+
+            enviar("/login", {
+                usuario: $("entrarUsuario").value.trim(),
+                contrasena: $("entrarContrasena").value
+            }, $("botonEntrar"), $("errorEntrar"));
+
+        });
+
+        $("formCrear").addEventListener("submit", evento => {
+
+            evento.preventDefault();
+
+            if ($("crearContrasena").value !== $("crearConfirmar").value) {
+
+                $("errorCrear").textContent =
+                    "Las contraseñas no coinciden.";
+
+                $("errorCrear").hidden = false;
+
+                return;
+            }
+
+            enviar("/crear-cuenta", {
+                nombre: $("crearNombre").value.trim(),
+                usuario: $("crearUsuario").value.trim(),
+                contrasena: $("crearContrasena").value
+            }, $("botonCrear"), $("errorCrear"));
+
+        });
+
+    </script>
+
+</body>
+</html>
